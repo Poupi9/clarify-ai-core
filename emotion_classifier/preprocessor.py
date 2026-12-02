@@ -1,6 +1,8 @@
 import pandas as pd
 import re
 
+from labels import LABEL2ID
+
 class DataPreprocessor:
     def __init__(self, file_path):
         self.file_path = file_path
@@ -22,8 +24,7 @@ class DataPreprocessor:
         return text.strip()
 
     def encode_labels(self):
-        mapping = {"JOY_AFFECTION": 0, "SADNESS_PAIN": 1, "ANGER_HOSTILITY": 2, "FEAR_ANXIETY": 3, "COMPLEX_SURPRISE": 4}
-        self.dataframe['label'] = self.dataframe['label'].map(mapping)
+        self.dataframe['label'] = self.dataframe['label'].map(LABEL2ID)
 
 
 if __name__ == "__main__":

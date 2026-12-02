@@ -4,6 +4,7 @@ from datasets import Dataset
 import numpy as np
 from sklearn.metrics import accuracy_score, f1_score
 from transformers import TrainingArguments, Trainer
+from labels import ID2LABEL, LABEL2ID
 from preprocessor import DataPreprocessor
 
 class ModelTrainer:
@@ -24,7 +25,9 @@ class ModelTrainer:
         # 4. Load the Model (The Brain) and send it to the factory (The Device)
         self.model = DistilBertForSequenceClassification.from_pretrained(
             self.model_name, 
-            num_labels=5
+            num_labels=len(ID2LABEL),
+            id2label=ID2LABEL,
+            label2id=LABEL2ID,
         ).to(self.device)
 
     def _create_dataset(self, texts, labels):

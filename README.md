@@ -59,10 +59,12 @@ Model on Hugging Face: [poupi9/clarify-emotion-classifier](https://huggingface.c
 | File | Role |
 |---|---|
 | `emotion_classifier/data_generator.py` | Generates the synthetic dataset |
+| `emotion_classifier/labels.py` | Names of the five classes |
 | `emotion_classifier/preprocessor.py` | Cleans the text and encodes labels |
 | `emotion_classifier/trainer.py` | Fine-tunes and evaluates the model |
 | `emotion_classifier/push_to_hub.py` | Publishes the model to Hugging Face |
 | `emotion_classifier/api.py` | FastAPI service (`/predict`, `/health`) |
+| `emotion_classifier/rate_limit.py` | Request limits of the API |
 | `clarify-frontend/index.html` | Web demo with a feedback loop |
 
 ### Run the API locally
@@ -79,6 +81,8 @@ The model is downloaded from Hugging Face on the first request.
 ```bash
 curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" -d '{"text": "have fun tonight, do not worry about me"}'
 ```
+
+`/predict` accepts 10 requests per minute per client and 200 per day in total (`RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`). Text is limited to 2,000 characters and screenshots to about 5 MB. The counters are kept in memory.
 
 To use the web demo with this local server, set `API_URL` in `clarify-frontend/index.html` to `http://127.0.0.1:8000/predict`.
 

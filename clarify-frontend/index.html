@@ -482,6 +482,10 @@
                     body: JSON.stringify(body)
                 });
 
+                if (!response.ok) {
+                    throw new Error(`Server answered ${response.status}`);
+                }
+
                 const data = await response.json();
 
                 setTimeout(() => {
