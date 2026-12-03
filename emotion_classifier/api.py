@@ -1,26 +1,21 @@
 import base64
+import math
 import os
 import torch
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from transformers import DistilBertTokenizerFast, DistilBertForSequenceClassification
+
+from labels import ID2LABEL
+from rate_limit import RateLimiter
 
 load_dotenv()
 
 _gemini = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-
-# Label mapping (mirrors preprocessor.py encode_labels) 
-ID_TO_LABEL = {
-    0: "JOY_AFFECTION",
-    1: "SADNESS_PAIN",
-    2: "ANGER_HOSTILITY",
-    3: "FEAR_ANXIETY",
-    4: "COMPLEX_SURPRISE",
-}
 
 MODEL_PATH = "poupi9/clarify-emotion-classifier"
 
@@ -31,10 +26,30 @@ app = FastAPI(title="Clarify Emotion Classifier", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"], # The VIP List. "*" means "Let absolutely every website in."
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"], # Allows POST, GET, OPTIONS, etc.
     allow_headers=["*"], # Allows all data headers
 )
+
+# Limits: every /predict call can cost up to two Gemini requests
+MAX_TEXT_CHARS = 2_000
+MAX_IMAGE_CHARS = 7_000_000  # base64, about 5 MB of image
+
+limiter = RateLimiter(
+    per_client=int(os.getenv("RATE_LIMIT_PER_MINUTE", "10")), client_window=60,
+    total=int(os.getenv("RATE_LIMIT_PER_DAY", "200")), total_window=86_400,
+)
+
+
+def enforce_rate_limit(request: Request):
+    client = request.client.host if request.client else "unknown"
+    wait = limiter.retry_after(client)
+    if wait:
+        raise HTTPException(
+            status_code=429, detail="Too many requests. Please try again later.",
+            headers={"Retry-After": str(math.ceil(wait))},
+        )
+
 
 tokenizer: DistilBertTokenizerFast = None
 model: DistilBertForSequenceClassification = None
@@ -62,8 +77,9 @@ def load_model_if_needed():
 
 # Schemas
 class PredictRequest(BaseModel):
-    text: str = ""
-    image: str | None = None  # base64-encoded image (data URL or raw)
+    text: str = Field("", max_length=MAX_TEXT_CHARS)
+    # base64-encoded image (data URL or raw)
+    image: str | None = Field(None, max_length=MAX_IMAGE_CHARS)
 
 
 EMOTION_CONTEXT = {
@@ -137,7 +153,8 @@ class PredictResponse(BaseModel):
 
 
 # Endpoint
-@app.post("/predict", response_model=PredictResponse)
+@app.post("/predict", response_model=PredictResponse,
+          dependencies=[Depends(enforce_rate_limit)])
 def predict(request: PredictRequest):
     load_model_if_needed()
 
@@ -170,7 +187,7 @@ def predict(request: PredictRequest):
     predicted_id = int(torch.argmax(probabilities).item())
     confidence = float(probabilities[predicted_id].item())
 
-    emotion = ID_TO_LABEL[predicted_id]
+    emotion = ID2LABEL[predicted_id]
     translation = gemini_translation(text, emotion)
 
     return PredictResponse(
